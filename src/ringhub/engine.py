@@ -11,6 +11,7 @@ from typing import Any
 from .actions.base import ActionError
 from .combos import ComboEngine
 from .feedback import cap
+from .late import LATE_FLAG, describe_delay
 from .models import Gesture, RingEvent
 from .modes import binding
 from .runtime import Runtime
@@ -18,7 +19,10 @@ from .runtime import Runtime
 log = logging.getLogger(__name__)
 
 LATE_DELIVERY_SECONDS = 60
-"""Voice older than this is filed under the place it was *said*, not where it was received."""
+"""An event older than this is resolved against where you were when it happened (place, focus),
+not where you are when it arrives."""
+CLOCK_SLACK_SECONDS = 3.0
+"""Phone and hub clocks differ a little: a press this close before a reminder still answers it."""
 
 _LABEL = {
     "click": "click", "double-click": "double", "triple-click": "triple",
@@ -98,8 +102,9 @@ class Engine:
         rt = self.rt
         key = "+".join(g.value for g in (event.sequence or (event.gesture,)))
         said_at = event.occurred_at.timestamp()
+        late = event.delay_seconds >= rt.config.ring.late_after_seconds
         ctx = await rt.context.snapshot()
-        if event.gesture.is_voice and time.time() - said_at > LATE_DELIVERY_SECONDS:
+        if late or time.time() - said_at > LATE_DELIVERY_SECONDS:
             for k in ("place", "focus"):
                 ctx[k] = await rt.context.value_at(k, said_at)
 
@@ -131,6 +136,9 @@ class Engine:
             "state": await rt.store.all_state(),
         }
         detail = f"{res.mode.id}: {skill_id}"
+        if late:
+            variables[LATE_FLAG] = event.delay_seconds
+            detail += f" ({describe_delay(event.delay_seconds)} late)"
         try:
             await rt.run_skill(skill_id, variables, via=f"{label(key)} in {res.mode.name}")
         except Exception as e:
@@ -149,6 +157,13 @@ class Engine:
         rt = self.rt
         slots = await rt.memory.attention_slots()
         reminder, capture = slots.get("reminder"), slots.get("capture")
+        # A press only answers what had already happened when it was pressed: a click that sat in
+        # the phone's queue must not tick off a reminder that fired after it.
+        pressed = event.occurred_at.timestamp() + CLOCK_SLACK_SECONDS
+        if reminder is not None and pressed < float(reminder.get("at") or 0):
+            reminder = None
+        if capture is not None and pressed < float(capture.get("at") or 0):
+            capture = None
         if key == "double-click" and capture and isinstance(capture.get("ref"), dict) and (
                 reminder is None or float(capture["at"]) >= float(reminder["at"])):
             msg = await rt.memory.undo_last_capture(capture["ref"])

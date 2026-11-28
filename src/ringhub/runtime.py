@@ -21,6 +21,7 @@ from .devices import DeviceRegistry
 from .executor import Executor
 from .feedback import Feedback, cap
 from .gcal import GoogleCalendar
+from .late import LATE_FLAG, LatePresses
 from .links import LinkSigner
 from .llm import LlmRouter
 from .memory.notes import Notes
@@ -30,7 +31,7 @@ from .modes import Resolution, binding, resolve
 from .notifier import Notifier
 from .phrases import PhraseIndex
 from .store import Job, Store
-from .templates import TemplateError, compile_skill, should_confirm
+from .templates import TemplateError, acts_on_world, compile_skill, should_confirm
 from .vehicle import Vehicle
 
 log = logging.getLogger(__name__)
@@ -139,6 +140,7 @@ class Runtime:
         self.vehicle: Vehicle | None = (
             Vehicle(self.tesla, config.tesla.state_ttl_seconds) if self.tesla and config.tesla else None)
         self.gcal: GoogleCalendar | None = GoogleCalendar(config.google, store) if config.google else None
+        self.late = LatePresses(self)
         self._phrases: tuple[int, PhraseIndex] | None = None
 
     def now(self) -> datetime:
@@ -200,6 +202,10 @@ class Runtime:
             steps = compile_skill(skill)
         except TemplateError as e:
             raise ActionError(str(e)) from None
+        if variables.get(LATE_FLAG) and acts_on_world(skill):
+            # The press that asked for this is minutes old: offer "Run now" rather than act unasked.
+            entry = await self.late.hold(skill, variables, via=via)
+            return {"held": {"skill": skill.id, "id": entry["id"]}}
         variables = {**variables, "skill": {"id": skill.id, "name": skill.name, "via": via}}
         depth = int(variables.get("_depth", 0)) + 1
         try:

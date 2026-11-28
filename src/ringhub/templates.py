@@ -139,6 +139,9 @@ class TemplateSpec:
     """Config sections required (shown as a warning in the dashboard)."""
     confirm: bool = True
     """Whether the engine should send a short confirmation after it runs."""
+    acts: bool = False
+    """Changes something outside the hub (car, devices, messages, webhooks, Shortcuts). A press that
+    reaches the hub late doesn't run these; it offers "Run now" instead (see late.py)."""
 
 
 def _builtin(skill: Skill) -> list[dict[str, Any]]:
@@ -164,37 +167,42 @@ TEMPLATES: dict[str, TemplateSpec] = {t.id: t for t in [
     TemplateSpec("notify", "Send a push", "📣",
                  "Push a message to any ntfy topic, e.g. \"running late\" to a family topic.",
                  NotifyP, lambda p, s: [{"notify": {k: v for k, v in p.model_dump().items() if v not in (None, [])}}],
-                 needs=("ntfy",)),
+                 needs=("ntfy",), acts=True),
     TemplateSpec("shortcut", "Run an iPhone Shortcut", "▶️",
                  "Sends a push that runs one of your Shortcuts when you tap it (iOS never runs them unseen). "
-                 "E.g. the Tesla app's Lock action.", ShortcutP, _shortcut, needs=("ntfy",), confirm=False),
+                 "E.g. the Tesla app's Lock action.", ShortcutP, _shortcut, needs=("ntfy",), confirm=False,
+                 acts=True),
     TemplateSpec("shortcut_email", "Run an iPhone Shortcut (hands-free)", "📧",
                  "Emails a subject your iPhone automation watches for (Automation → Email → Run Immediately), "
                  "which runs the Shortcut with no tap.", ShortcutEmailP,
                  lambda p, s: [{"email.send": {"subject": p.subject, **({"to": p.to} if p.to else {})}}],
-                 needs=("email",), confirm=False),
+                 needs=("email",), confirm=False, acts=True),
     TemplateSpec("webhook", "Call a webhook", "🔗", "HTTP request to anything: Home Assistant, IFTTT, your Pi.",
                  WebhookP, lambda p, s: [{"http": {"url": p.url, "method": p.method, "headers": p.headers,
-                                                   **({"json": p.body} if p.body is not None else {})}}]),
+                                                   **({"json": p.body} if p.body is not None else {})}}],
+                 acts=True),
     TemplateSpec("car_smart", "Car: trunk or climate", "🚗",
                  "Unlocked (you're at the car) → open the trunk. Locked/away → start climate.",
                  CarSmartP, lambda p, s: [{"car.smart": {"unlocked": p.unlocked, "locked": p.locked}}],
-                 needs=("tesla",), confirm=False),
+                 needs=("tesla",), confirm=False, acts=True),
     TemplateSpec("car_action", "Car", "🚘", "Wake, lock, climate, temperature, trunk, charging, sentry, windows, "
                  "seat heat, garage door. Unlock/trunk/garage only run when you're at the car.",
                  CarActionP, lambda p, s: [{"car.command": {k: v for k, v in p.model_dump().items()
-                                                            if v is not None}}], needs=("tesla",), confirm=False),
+                                                            if v is not None}}], needs=("tesla",), confirm=False,
+                 acts=True),
     TemplateSpec("car_status", "Car status", "🔋", "Battery, range, locks and climate (never wakes the car).",
                  NoParams, lambda p, s: [{"car.status": {}}], needs=("tesla",), confirm=False),
     TemplateSpec("car_command", "Car command", "🔋", "Any Fleet API command (lock, honk, charge port…).",
-                 CarCommandP, lambda p, s: [{"tesla": {"command": p.command, "params": p.params}}], needs=("tesla",)),
+                 CarCommandP, lambda p, s: [{"tesla": {"command": p.command, "params": p.params}}], needs=("tesla",),
+                 acts=True),
     TemplateSpec("calendar_agenda", "What's on my calendar", "📅", "Pushes today's (or tomorrow's) events "
                  "from Google Calendar.", CalendarAgendaP,
                  lambda p, s: [{"calendar.agenda": {"day": p.day}}], needs=("google",), confirm=False),
     TemplateSpec("tv", "TV remote", "📺", "Play/pause, power, volume on Android/Fire TV or Roku.",
-                 TvP, lambda p, s: [{"tv": {"command": p.command.value, "target": p.target}}], needs=("devices",)),
+                 TvP, lambda p, s: [{"tv": {"command": p.command.value, "target": p.target}}], needs=("devices",),
+                 acts=True),
     TemplateSpec("custom", "Custom steps", "🧩", "Advanced: write steps by hand (JSON).",
-                 CustomP, lambda p, s: list(s.steps)),
+                 CustomP, lambda p, s: list(s.steps), acts=True),
     TemplateSpec("builtin", "Built-in", "⭐", "Part of the default gesture grammar.",
                  NoParams, lambda p, s: _builtin(s), confirm=False),
 ]}
@@ -215,6 +223,12 @@ def compile_skill(skill: Skill) -> list[dict[str, Any]]:
     if skill.template == "custom" and not skill.steps:
         raise TemplateError(f"skill {skill.id!r}: custom skills need at least one step")
     return spec.compile(params, skill)
+
+
+def acts_on_world(skill: Skill) -> bool:
+    """Whether a late press must not run this skill unasked (unknown templates count as acting)."""
+    spec = TEMPLATES.get(skill.template)
+    return spec is None or spec.acts
 
 
 def should_confirm(skill: Skill) -> bool:

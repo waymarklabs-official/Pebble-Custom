@@ -46,8 +46,22 @@ def _ms_to_dt(ms: Any, fallback: datetime) -> datetime:
         return fallback
 
 
+def _delay(sent_at: int | None, happened_ms: Any, now: datetime) -> float:
+    """Seconds between the press (or recording) and the phone sending it.
+
+    Both times come from the phone's clock when the request is signed, so a phone/hub clock
+    difference doesn't make a live press look late. 0 when the app didn't say when it happened.
+    """
+    try:
+        happened = int(happened_ms) / 1000
+    except (TypeError, ValueError):
+        return 0.0
+    sent = float(sent_at) if sent_at is not None else now.timestamp()
+    return max(0.0, sent - happened)
+
+
 async def _parse_event(request: Request, body: bytes, svc: Services, delivery_id: str,
-                       gesture: Gesture) -> RingEvent:
+                       gesture: Gesture, sent_at: int | None = None) -> RingEvent:
     now = datetime.now(UTC)
     ctype = request.headers.get("content-type", "")
     if ctype.startswith("application/json"):
@@ -55,7 +69,8 @@ async def _parse_event(request: Request, body: bytes, svc: Services, delivery_id
         if button.gesture is not gesture:
             raise WebhookError(400, "gesture in body does not match X-Index-Trigger")
         return RingEvent(delivery_id=delivery_id, gesture=gesture, received_at=now,
-                         occurred_at=_ms_to_dt(button.pressed_at_ms, now), payload=button.payload)
+                         occurred_at=_ms_to_dt(button.pressed_at_ms, now), payload=button.payload,
+                         delay_seconds=_delay(sent_at, button.pressed_at_ms, now))
 
     if not ctype.startswith("multipart/form-data"):
         raise WebhookError(415, f"unsupported content type {ctype!r}")
@@ -78,6 +93,7 @@ async def _parse_event(request: Request, body: bytes, svc: Services, delivery_id
             occurred_at=_ms_to_dt(form.get("recordedAt"), now),
             transcript=transcript.strip() if isinstance(transcript, str) else None,
             audio_path=audio_path,
+            delay_seconds=_delay(sent_at, form.get("recordedAt"), now),
         )
     finally:
         await form.close()
@@ -170,12 +186,35 @@ def create_app(config: Config) -> FastAPI:
         gesture = envelope.gesture
         if gesture is None:
             raise WebhookError(400, f"unknown trigger {envelope.trigger!r}")
-        event = await _parse_event(request, body, svc, envelope.delivery_id, gesture)
+        event = await _parse_event(request, body, svc, envelope.delivery_id, gesture, envelope.sent_at)
 
         if not await svc.store.claim_delivery(envelope.delivery_id, ring.dedup_ttl_hours * 3600):
             return {"ok": True, "duplicate": True}
         await svc.engine.submit(event)
         return {"ok": True}
+
+    # ------------------------------------------------------------------ "Run now" for held late presses
+
+    @app.api_route("/late/{hold_id}/run", methods=["GET", "POST"], response_model=None)
+    async def late_run(hold_id: str, request: Request, exp: str = "", sig: str = "") -> Response:
+        svc: Services = request.app.state.services
+        path = f"/late/{hold_id}/run"
+        if not svc.runtime.links.verify(path, exp, sig):
+            return HTMLResponse(_LINK_PAGE.format(text="This link is invalid or has expired.", form=""), 403)
+        if request.method == "GET":
+            # Link previews and prefetchers use GET: never act on it, offer a button instead.
+            form = (f'<form method=post action="{path}?exp={exp}&sig={sig}">'
+                    '<button style="font-size:1.2rem;padding:.6rem 1.2rem">Run it now</button></form>')
+            return HTMLResponse(_LINK_PAGE.format(text="Run the press that arrived late?", form=form))
+        try:
+            entry = await svc.runtime.late.run(hold_id)
+        except ActionError as e:
+            await svc.runtime.feedback.say(str(e)[:500], title="⚠️ Late press failed", level="error",
+                                           tags=["warning"])
+            return JSONResponse({"error": str(e)}, 400)
+        if entry is None:
+            return JSONResponse({"ok": True, "note": "already run or expired"})
+        return JSONResponse({"ok": True, "ran": entry["skill"]})
 
     # ------------------------------------------------------------------ signed reminder links
 

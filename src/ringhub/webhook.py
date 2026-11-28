@@ -47,6 +47,8 @@ class Envelope:
     delivery_id: str
     trigger: str
     is_test: bool
+    sent_at: int | None = None
+    """``X-Index-Timestamp``: when the phone sent this attempt (its clock). None when unsigned."""
 
     @property
     def gesture(self) -> Gesture | None:
@@ -107,6 +109,7 @@ def authenticate(
         raise WebhookError(400, "missing or invalid X-Index-Delivery")
     is_test = _header(headers, H_TEST).lower() == "true"
 
+    ts: int | None = None
     if secrets:
         ts_text = _header(headers, H_TIMESTAMP)
         try:
@@ -130,7 +133,7 @@ def authenticate(
         if not ok:
             raise WebhookError(401, "invalid signature")
 
-    return Envelope(delivery_id=delivery_id, trigger=trigger, is_test=is_test)
+    return Envelope(delivery_id=delivery_id, trigger=trigger, is_test=is_test, sent_at=ts)
 
 
 @dataclass(frozen=True, slots=True)

@@ -123,6 +123,10 @@ class RingConfig(_Strict):
     notify_on_test: bool = True
     """Answer the app's 'Send test event' with an ntfy push, proving the full loop works."""
     dedup_ttl_hours: int = Field(168, ge=1)
+    late_after_seconds: int = Field(120, ge=30, le=3600)
+    """A press that reaches the hub this long after it happened is late (the Pebble app was asleep
+    or the ring disconnected): notes and logs still save, but skills that act on the world (car,
+    garage, messages, webhooks, Shortcuts, TV) wait for "Run now" instead of running."""
 
     @field_validator("secrets")
     @classmethod

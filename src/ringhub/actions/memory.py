@@ -83,7 +83,8 @@ class MomentParams(Params):
 @action("memory.moment", MomentParams, primary="label")
 async def moment(p: MomentParams, rt: Runtime, v: Vars) -> Vars:
     note = await rt.memory.moment(p.label, at=_said_at(v), place=v.get("place"), mode=v.get("mode"))
-    await _say(rt, v, f"📍 {note.text} · {rt.now().strftime('%-I:%M %p').lower()}", "quiet")
+    at = datetime.fromtimestamp(_said_at(v), rt.config.tz)   # a late press shows when it was pressed
+    await _say(rt, v, f"📍 {note.text} · {at.strftime('%-I:%M %p').lower()}", "quiet")
     return {"note": note.id}
 
 

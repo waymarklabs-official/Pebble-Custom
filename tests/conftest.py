@@ -60,9 +60,11 @@ def multipart_body(boundary: str, transcription: str | None, recorded_at: int,
 
 def signed_request(trigger: str, *, transcript: str | None = None, payload: Any = None,
                    secret: str | None = SECRET, delivery: str | None = None, test: bool = False,
-                   audio: bytes | None = None, ts: int | None = None) -> tuple[bytes, dict[str, str]]:
+                   audio: bytes | None = None, ts: int | None = None,
+                   happened_ms: int | None = None) -> tuple[bytes, dict[str, str]]:
+    """``happened_ms``: pressedAt/recordedAt (default now). ``ts``: X-Index-Timestamp (default now)."""
     delivery = delivery or str(uuid.uuid4())
-    now_ms = int(time.time() * 1000)
+    now_ms = happened_ms if happened_ms is not None else int(time.time() * 1000)
     headers = {"X-Index-Webhook-Version": "1", "X-Index-Trigger": trigger, "X-Index-Delivery": delivery}
     if trigger in ("single-click-hold", "double-click-hold") or (test and payload is None and transcript):
         boundary = str(uuid.uuid4())
@@ -237,7 +239,7 @@ def make_client(make_config: Callable[..., Config], ntfy: NtfyMock) -> Any:
 
 
 def ring_event(gesture: Any, *, transcript: str | None = None, at: float | None = None,
-               audio: Path | None = None, delivery: str | None = None) -> Any:
+               audio: Path | None = None, delivery: str | None = None, delay: float = 0.0) -> Any:
     """A combo-resolved RingEvent as the engine sees it."""
     from datetime import UTC, datetime
 
@@ -247,7 +249,8 @@ def ring_event(gesture: Any, *, transcript: str | None = None, at: float | None 
     now = datetime.now(UTC)
     occurred = datetime.fromtimestamp(at, UTC) if at is not None else now
     return RingEvent(delivery_id=delivery or f"t-{uuid.uuid4().hex[:10]}", gesture=g, received_at=now,
-                     occurred_at=occurred, transcript=transcript, audio_path=audio, sequence=(g,))
+                     occurred_at=occurred, transcript=transcript, audio_path=audio, sequence=(g,),
+                     delay_seconds=delay)
 
 
 async def eventually(check: Callable[[], Any], within: float = 3.0) -> Any:

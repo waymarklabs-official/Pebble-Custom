@@ -63,6 +63,8 @@ class RingEvent:
     audio_path: Path | None = None
     payload: Any = None
     sequence: tuple[Gesture, ...] = field(default=())
+    delay_seconds: float = 0.0
+    """How long after it happened the phone sent it (0 when delivered live)."""
 
     def with_sequence(self, sequence: tuple[Gesture, ...]) -> RingEvent:
         return replace(self, sequence=sequence)
@@ -76,4 +78,5 @@ class RingEvent:
             "audio_path": str(self.audio_path) if self.audio_path else None,
             "payload": self.payload,
             "at": self.occurred_at,
+            "delay_seconds": round(self.delay_seconds),
         }

@@ -17,6 +17,10 @@ log = logging.getLogger(__name__)
 
 Emit = Callable[[RingEvent], Awaitable[None]]
 
+PRESS_GAP_SLACK_SECONDS = 2.0
+"""Presses further apart than the window plus this (by when they were *pressed*) never form a combo.
+Arrival timing alone isn't enough: the phone can deliver presses from minutes apart in one burst."""
+
 
 class ComboEngine:
     def __init__(self, sequences: Iterable[Iterable[Gesture]], window_seconds: float, emit: Emit) -> None:
@@ -32,9 +36,24 @@ class ComboEngine:
     def _gestures(self, events: list[RingEvent]) -> tuple[Gesture, ...]:
         return tuple(e.gesture for e in events)
 
+    def _apart(self, a: RingEvent, b: RingEvent) -> bool:
+        gap = abs((b.occurred_at - a.occurred_at).total_seconds())
+        return gap > self._window + PRESS_GAP_SLACK_SECONDS
+
+    async def _release(self, held: list[RingEvent]) -> None:
+        seq = self._gestures(held)
+        if seq in self._sequences:
+            await self._emit(held[-1].with_sequence(seq))
+        else:
+            for e in held:
+                await self._emit(e.with_sequence((e.gesture,)))
+
     async def feed(self, event: RingEvent) -> None:
         async with self._lock:
             self._cancel_timer()
+            if self._buffer and self._apart(self._buffer[-1], event):
+                held, self._buffer = self._buffer, []
+                await self._release(held)
             candidate = [*self._buffer, event]
             seq = self._gestures(candidate)
 
@@ -65,14 +84,8 @@ class ComboEngine:
         async with self._lock:
             self._cancel_timer()
             held, self._buffer = self._buffer, []
-            if not held:
-                return
-            seq = self._gestures(held)
-            if seq in self._sequences:
-                await self._emit(held[-1].with_sequence(seq))
-            else:
-                for e in held:
-                    await self._emit(e.with_sequence((e.gesture,)))
+            if held:
+                await self._release(held)
 
     def _arm_timer(self) -> None:
         loop = asyncio.get_running_loop()
