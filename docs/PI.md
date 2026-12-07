@@ -222,6 +222,7 @@ Shortcuts).
 | Task | Command |
 |---|---|
 | Check everything | `bash deploy/pi/preflight.sh` (read-only, safe any time) |
+| Check ringhub's config | `docker compose exec ringhub ringhub check -c /app/config.yaml` |
 | Logs | `docker compose logs -f ringhub` (or `ntfy`) |
 | Update | `git pull && docker compose pull && docker compose up -d` |
 | Roll back | Set `RINGHUB_TAG=sha-<previous>` in `.env`, then `docker compose up -d` |
@@ -245,6 +246,7 @@ in the ntfy app remove and re-add the server.
 
 | Symptom | Cause / fix |
 |---|---|
+| `ringhub: command not found` | Expected on the Pi: ringhub is installed only inside its container, not on the Pi itself. From `~/ringhub`, put `docker compose exec ringhub` in front, e.g. `docker compose exec ringhub ringhub check -c /app/config.yaml`. A `ringhub` you once installed with `pip` (before Docker) is unused; you don't need it. |
 | No notifications at all, no errors anywhere | The ntfy server URL in the iPhone app doesn't *exactly* match `NTFY_PUBLIC_URL`. Delete it in the app and re-add it, copied from `.env`. |
 | Notifications say only "New message" | Apple's wake-up arrived, but the phone couldn't fetch the message: Tailscale was off on the phone, or the `iphone` user lacks read access (`docker compose exec ntfy ntfy access`). |
 | Ring app shows 401 | `RINGHUB_SECRET` in the app doesn't match `.env`, or the phone's clock is off by more than 5 minutes. |

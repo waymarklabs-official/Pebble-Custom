@@ -150,5 +150,6 @@ Custom steps chain anything, using the context in templates:
 
 ## Other buttons, same brain
 
-`ringhub send click --secret …` sends exactly what the ring would. A Stream Deck key, a Flic, a
-cron job or an NFC Shortcut can drive the same modes and skills.
+`ringhub send click --secret …` sends exactly what the ring would (on the Pi:
+`docker compose exec ringhub ringhub send click --secret …`). A Stream Deck key, a Flic, a cron job
+or an NFC Shortcut can drive the same modes and skills.

@@ -192,7 +192,7 @@ From now on, keep `--profile tesla` on `docker compose pull` and `up -d`, or put
 |---|---|
 | "the car doesn't know this hub's key yet" | Do step 5.3 (pairing). The car must be online and near your phone. |
 | "the command proxy isn't running" | `docker compose --profile tesla up -d`, then `docker compose logs tesla-proxy`. |
-| Tesla's form rejects the origin or redirect URI | Use your GitHub Pages (or own) domain, never the Pi's address. Neither may contain "tesla". `ringhub check` and the dashboard flag addresses Tesla would refuse. |
+| Tesla's form rejects the origin or redirect URI | Use your GitHub Pages (or own) domain, never the Pi's address. Neither may contain "tesla". `ringhub check` (on the Pi: `docker compose exec ringhub ringhub check -c /app/config.yaml`) and the dashboard flag addresses Tesla would refuse. |
 | "redirect_uri mismatch" after signing in | The redirect URI at developer.tesla.com must be exactly what the dashboard shows (`https://<domain>/callback.html`). Use `TESLA_REDIRECT_URI` only if you host the page elsewhere. |
 | Stuck on the callback page | Turn Tailscale on and reload it, or paste its address into the dashboard (Finish connecting). |
 | Register fails with a domain error | The allowed origin at developer.tesla.com must be `https://<TESLA_DOMAIN>`, and the key URL must load in a browser. |
@@ -235,7 +235,8 @@ EMAIL_PASSWORD=abcd efgh ijkl mnop  # the App Password
 EMAIL_TO=you@icloud.com             # the inbox your iPhone watches
 ```
 
-Then `docker compose up -d`. `ringhub check` shows `email: on (…)`.
+Then `docker compose up -d`, and check it: `docker compose exec ringhub ringhub check -c /app/config.yaml`
+shows `email: on (…)`.
 
 ### 4. A skill per command
 
