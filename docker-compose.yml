@@ -43,7 +43,7 @@ services:
 
   ntfy:
     # Pinned by version and digest (Dependabot proposes updates); read the release notes before bumping.
-    image: binwiederhier/ntfy:v2.37.2@sha256:1875ddcf815c8a3c981d6d78c67a93452d0abba79b1ab9520b1f5f5238902bd7
+    image: binwiederhier/ntfy:v2.40.0@sha256:d8d5029228fea8cbb61feb0b1e1cc83d4efbf883912adf2c89faeb76cc8ea757
     command: ["serve"]
     restart: unless-stopped
     init: true
